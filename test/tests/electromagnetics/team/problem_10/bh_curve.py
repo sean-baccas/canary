@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 """Turn the TEAM Problem 10 B-H curve into expressions for the MOOSE input.
 
-The benchmark specifies the steel by the (B, H) points of its Table 2, up to
-B = 1.8 T and H = 9423 A/m, and above that by its Eq. (1),
+The steel is specified by the 24 (B, H) points of Table 1 of Nakata and Fujiwara
+(1990), up to B = 1.65 T and H = 2913 A/m, and above that by their Eq. (1),
 
-    B = mu0 H + (a H^2 + b H + c)    1.8 <= B <= 2.22 T
-    B = mu0 H + Ms                   B >= 2.22 T
+    B = mu0 H + (a H^2 + b H + c)    B > 1.65 T
 
-with a = -2.381e-10, b = 2.327e-5, c = 1.590 and Ms = 2.16 T.  Below 1.8 T a
-monotone cubic (Fritsch-Carlson) is put through the tabulated points, as for
-TEAM Problem 20.  Above it, Eq. (1) is inverted exactly: the quadratic branch
-has a closed-form H(B), and the saturation line is linear.
+with a = -1.213e-9, b = 5.688e-5 and c = 1.491.  This is the paper the measured
+flux densities used for validation come from, so the steel is taken from the same
+source.  (The LS-DYNA validation report EM-VAL-6.1 gives a different version,
+tabulated to 1.8 T with other constants in Eq. (1); the two differ by up to about
+0.1 T at the knee.)
+
+Below 1.65 T a monotone cubic (Fritsch-Carlson) is put through the tabulated
+points, as for TEAM Problem 20.  Above it, Eq. (1) is inverted exactly: the
+quadratic has a closed-form H(B),
+
+    H = 2 (B - c) / (beta + sqrt(D)),   dH/dB = 1 / sqrt(D),
+    beta = b + mu0,   D = beta^2 + 4 a (B - c),
+
+written in the form that avoids subtracting nearly equal numbers.
 
 The solver needs the reluctivity nu = H/B and, for the Jacobian, B dnu/dB.  Both
 follow from H(B) and its derivative,
@@ -18,21 +27,26 @@ follow from H(B) and its derivative,
     nu = H / B,        B dnu/dB = H'(B) - H/B,
 
 so this script emits H(B) and H'(B) and the input file forms the rest.  Run it
-with no arguments to print the two expressions, or --check to report how well
-they reproduce the specification.
+with no arguments to print the two expressions, --check to report how well they
+reproduce the specification, or --plot to draw the curve.
 
 Two liberties are taken with the specification, both small, and --check
 reports them:
 
-* The quadratic gives B = 1.79997 T at the last tabulated field, H = 9423 A/m,
-  not 1.8 T.  The last spline knot is moved to the quadratic's value so that the
+* Eq. (1) gives B = 1.65006 T at the last tabulated field, H = 2913 A/m, not
+  1.65 T.  The last spline knot is moved by those 0.06 mT onto Eq. (1) so that the
   curve is continuous there, and the spline's end slope is clamped to the
-  quadratic's so that it is continuously differentiable too.
+  quadratic's (19581 A/m/T, against 19580 for the last tabulated interval) so that
+  it is continuously differentiable too.
 
-* The magnetisation a H^2 + b H + c peaks at H* = -b / 2a = 48866 A/m, where it
-  is 2.1586 T rather than the quoted Ms = 2.16 T, and B there is 2.2200 T.  Ms is
-  taken as that peak, and the switch to the saturation line is made at H*, so the
-  join is continuous with slope 1/mu0 on both sides.
+* Eq. (1) is given with no upper limit, but on its own it turns over: the
+  magnetisation a H^2 + b H + c peaks at H* = -b / 2a = 23446 A/m, at
+  Ms = c - b^2 / 4a = 2.1578 T, with B = 2.1873 T, and beyond that B would fall as
+  H rises.  The curve is continued from H* by the saturation line
+  B = mu0 H + Ms, which meets the quadratic with the same slope, 1/mu0.
+
+Reference: T. Nakata and K. Fujiwara, "Results for benchmark problem 10 (steel
+plates around a coil)", COMPEL 9(3), 181-190, 1990, doi:10.1108/eb010074.
 """
 
 import argparse
@@ -52,22 +66,17 @@ CURVE = "#2a78d6"
 
 MU0 = 4.0e-7 * math.pi
 
-# B (T), H (A/m) from Table 2 of the problem statement.  The table prints
-# (0.8, 289) at the foot of one column and the head of the next; it is listed
-# once here.
+# B (T), H (A/m) from Table 1 of Nakata and Fujiwara (1990).
 TABLE = [
     (0.0, 0.0), (0.0025, 16.0), (0.005, 30.0), (0.0125, 54.0), (0.025, 93.0),
     (0.05, 143.0), (0.1, 191.0), (0.2, 210.0), (0.3, 222.0), (0.4, 233.0),
     (0.5, 247.0), (0.6, 258.0), (0.7, 272.0), (0.8, 289.0), (0.9, 313.0),
     (1.00, 342.0), (1.10, 377.0), (1.20, 433.0), (1.30, 509.0), (1.40, 648.0),
     (1.50, 933.0), (1.55, 1228.0), (1.60, 1934.0), (1.65, 2913.0),
-    (1.70, 4993.0), (1.75, 7189.0), (1.80, 9423.0),
 ]
 
-# Eq. (1) of the problem statement.
-EQ_A, EQ_B, EQ_C = -2.381e-10, 2.327e-5, 1.590
-MS_QUOTED = 2.16
-B_QUOTED_SWITCH = 2.22
+# Eq. (1) of Nakata and Fujiwara (1990), for B > 1.65 T.
+EQ_A, EQ_B, EQ_C = -1.213e-9, 5.688e-5, 1.491
 
 BETA = EQ_B + MU0  # dB/dH of the quadratic branch at H = 0
 
@@ -88,10 +97,10 @@ def dh_quadratic(b):
 
 
 H_LAST = TABLE[-1][1]
-B_LAST = b_quadratic(H_LAST)  # 1.79997 T: the last knot, moved onto Eq. (1)
-H_STAR = -EQ_B / (2.0 * EQ_A)  # 48866 A/m: where the magnetisation peaks
-M_SAT = EQ_C - EQ_B * EQ_B / (4.0 * EQ_A)  # 2.1586 T: the peak magnetisation
-B_SWITCH = MU0 * H_STAR + M_SAT  # 2.2200 T: where the saturation line takes over
+B_LAST = b_quadratic(H_LAST)  # 1.65006 T: the last knot, moved onto Eq. (1)
+H_STAR = -EQ_B / (2.0 * EQ_A)  # 23446 A/m: where the magnetisation peaks
+M_SAT = EQ_C - EQ_B * EQ_B / (4.0 * EQ_A)  # 2.1578 T: the peak magnetisation
+B_SWITCH = MU0 * H_STAR + M_SAT  # 2.1873 T: where the saturation line takes over
 
 KNOTS = TABLE[:-1] + [(B_LAST, H_LAST)]
 
@@ -167,8 +176,8 @@ def check():
     print("so the last spline knot is moved to B = %.5f T\n" % B_LAST)
     print("the magnetisation of Eq.(1) peaks at H = %.0f A/m with M = %.4f T, B = %.4f T;"
           % (H_STAR, M_SAT, B_SWITCH))
-    print("the statement quotes Ms = %.2f T and B = %.2f T, so Ms is taken as %.4f T "
-          "and the switch made at %.4f T\n" % (MS_QUOTED, B_QUOTED_SWITCH, M_SAT, B_SWITCH))
+    print("Eq.(1) alone turns over beyond it, so the saturation line B = mu0 H + %.4f T "
+          "takes over there\n" % M_SAT)
 
     worst = max(abs(h_of_b(b) - h) for b, h in KNOTS[:-1])
     print("tabulated points reproduced to %.3g A/m" % worst)
@@ -238,11 +247,11 @@ def plot(output):
     ax.set_ylim(0, b_max)
     ax.set_xlabel("Magnetic field strength, H (A/m)", color=TEXT_SECONDARY, fontsize=10)
     ax.set_ylabel("Flux density, B (T)", color=TEXT_SECONDARY, fontsize=10)
-    fig.text(0.988, 0.915, "Eq. (1) above B = 1.8 T (dashed), $M_s$ = %.4f T" % M_SAT,
+    fig.text(0.988, 0.915, "Eq. (1) above B = 1.65 T (dashed), $M_s$ = %.4f T" % M_SAT,
              color=TEXT_SECONDARY, fontsize=8.5, ha="right", va="top")
     handles = [
         Line2D([], [], linestyle="none", marker="o", markersize=5.0, color=CURVE,
-               markeredgecolor="none", label="Table 2 of the problem statement"),
+               markeredgecolor="none", label="Table 1 of Nakata and Fujiwara (1990)"),
         Line2D([], [], color=CURVE, linewidth=2.0, label="Monotone cubic spline"),
     ]
     legend = ax.legend(handles=handles, loc="lower right", frameon=False, fontsize=9)
