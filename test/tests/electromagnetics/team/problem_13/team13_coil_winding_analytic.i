@@ -20,6 +20,7 @@
 
 ampere_turns = 1000 # AT; overridden by the main app
 fe_order = FIRST # likewise; it has to match the main app's H(curl) space
+mesh_file = team13.e # likewise; it has to be the main app's mesh
 
 coil_core = 0.05 # m, half-width of the square the corner arcs are centred on
 coil_area = '${fparse 0.025 * 0.100}' # m2
@@ -27,7 +28,7 @@ current_density = '${fparse ampere_turns / coil_area}' # A/m2
 
 [Mesh]
   type = MFEMFileMesh
-  file = ./team13.e
+  file = ${mesh_file}
 []
 
 [Problem]

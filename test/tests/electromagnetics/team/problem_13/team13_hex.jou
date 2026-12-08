@@ -1,0 +1,281 @@
+# TEAM Problem 13: coarse all-hexahedral mesh
+# ============================================
+#
+# Coreform Cubit journal (written against 2025.8). Builds the half model above the
+# z = 0 symmetry plane, meshes it with hexahedra of about "size" mm (set below),
+# and writes team13_hex.e in metres with the blocks and sidesets team13.i expects:
+#
+#   coreform_cubit -batch -nographics -nojournal -input team13_hex.jou
+#
+# The mesh is deliberately coarse and nearly cubic: it is meant to be refined
+# nonconformingly (MFEM) where the field needs it. Cubit's own hex refinement was
+# tried on it and badly distorts the elements around the thin features.
+#
+# Geometry is in millimetres, from Fig. 1 of the problem statement, as in
+# team13_mesh.py. Differences from the tetrahedral mesh:
+# * The web measurement bands are 10 mm tall, with their ends on the plate cuts,
+#   rather than 5 mm, so that the swept layers need only every 5 to 10 mm.
+# * The 0.5 mm gaps between the plate and the flange tips are volumes of their own.
+#
+# Every part is a prism in z, so every volume is swept in z. The free space is
+# decomposed so that each piece has a single face at one end at least (the faces at
+# the other end may be several), which a plain sweep needs.
+
+#{size = 10}
+
+reset
+# ---- plate, cut between its measurement slabs ----
+brick x 3.2 y 50 z 63.2
+move volume 1 location 0 0 31.6
+volume 1 name "plate"
+webcut volume with name "plate*" with zplane offset 5
+webcut volume with name "plate*" with zplane offset 15
+webcut volume with name "plate*" with zplane offset 25
+webcut volume with name "plate*" with zplane offset 35
+webcut volume with name "plate*" with zplane offset 45
+webcut volume with name "plate*" with zplane offset 55
+# ---- channels: the +x one, and its copy rotated 180 degrees about z ----
+brick x 120 y 50 z 3.2
+#{flange = Id("volume")}
+move volume {flange} location 62.1 40 61.6
+brick x 3.2 y 50 z 3.2
+#{chc = Id("volume")}
+move volume {chc} location 123.7 40 61.6
+brick x 3.2 y 50 z 60
+#{web = Id("volume")}
+move volume {web} location 123.7 40 30
+volume {flange} {chc} {web} copy rotate 180 about z
+volume {flange} name "flange"
+volume {web} name "web"
+# flange bands, 5 mm, clipped to the flange
+webcut volume with name "flange*" with xplane offset 4.6
+webcut volume with name "flange*" with xplane offset 7.5
+webcut volume with name "flange*" with xplane offset 12.5
+webcut volume with name "flange*" with xplane offset 17.5
+webcut volume with name "flange*" with xplane offset 22.5
+webcut volume with name "flange*" with xplane offset 27.5
+webcut volume with name "flange*" with xplane offset 32.5
+webcut volume with name "flange*" with xplane offset 37.5
+webcut volume with name "flange*" with xplane offset 42.5
+webcut volume with name "flange*" with xplane offset 47.5
+webcut volume with name "flange*" with xplane offset 52.5
+webcut volume with name "flange*" with xplane offset 57.5
+webcut volume with name "flange*" with xplane offset 62.5
+webcut volume with name "flange*" with xplane offset 77.5
+webcut volume with name "flange*" with xplane offset 82.5
+webcut volume with name "flange*" with xplane offset 97.5
+webcut volume with name "flange*" with xplane offset 102.5
+webcut volume with name "flange*" with xplane offset 107.5
+webcut volume with name "flange*" with xplane offset 112.5
+webcut volume with name "flange*" with xplane offset 119.6
+# web bands, 10 mm, with their ends on the plate cuts
+webcut volume with name "web*" with zplane offset 5
+webcut volume with name "web*" with zplane offset 15
+webcut volume with name "web*" with zplane offset 25
+webcut volume with name "web*" with zplane offset 35
+webcut volume with name "web*" with zplane offset 45
+webcut volume with name "web*" with zplane offset 55
+# ---- coil: the outer rounded rectangle less the inner one, each a union of two
+# bricks and four corner cylinders; cut at x = 0 to give the coil_cut face ----
+brick x 200 y 100 z 50
+#{c1 = Id("volume")}
+brick x 100 y 200 z 50
+create cylinder height 50 radius 50
+move volume {Id("volume")} location 50 50 0
+create cylinder height 50 radius 50
+move volume {Id("volume")} location -50 50 0
+create cylinder height 50 radius 50
+move volume {Id("volume")} location -50 -50 0
+create cylinder height 50 radius 50
+move volume {Id("volume")} location 50 -50 0
+unite volume {c1} to {Id("volume")}
+brick x 150 y 100 z 60
+#{c2 = Id("volume")}
+brick x 100 y 150 z 60
+create cylinder height 60 radius 25
+move volume {Id("volume")} location 50 50 0
+create cylinder height 60 radius 25
+move volume {Id("volume")} location -50 50 0
+create cylinder height 60 radius 25
+move volume {Id("volume")} location -50 -50 0
+create cylinder height 60 radius 25
+move volume {Id("volume")} location 50 -50 0
+unite volume {c2} to {Id("volume")}
+subtract volume {c2} from volume {c1}
+move volume {c1} z 25
+volume {c1} name "coil"
+webcut volume with name "coil*" with xplane offset 0
+# ---- free space: the box less the parts. Subtracting renames the air after one of
+# the parts, so blocks are assigned by position below, not by name. ----
+brick x 500 y 500 z 200
+#{box = Id("volume")}
+move volume {box} location 0 0 100
+subtract volume 1 to {box - 1} from volume {box} keep_tool
+#{air = Id("volume")}
+volume {air} name "air"
+# Tools: the coil's outer and inner footprints, up to the flange bottoms. The air is
+# split along them so that the coil top is the bottom of a column of its own rather
+# than part of a slab whose top the flange bottoms also bound.
+brick x 200 y 100 z 60
+#{t1 = Id("volume")}
+brick x 100 y 200 z 60
+create cylinder height 60 radius 50
+move volume {Id("volume")} location 50 50 0
+create cylinder height 60 radius 50
+move volume {Id("volume")} location -50 50 0
+create cylinder height 60 radius 50
+move volume {Id("volume")} location -50 -50 0
+create cylinder height 60 radius 50
+move volume {Id("volume")} location 50 -50 0
+unite volume {t1} to {Id("volume")}
+move volume {t1} z 30
+brick x 150 y 100 z 60
+#{t2 = Id("volume")}
+brick x 100 y 150 z 60
+create cylinder height 60 radius 25
+move volume {Id("volume")} location 50 50 0
+create cylinder height 60 radius 25
+move volume {Id("volume")} location -50 50 0
+create cylinder height 60 radius 25
+move volume {Id("volume")} location -50 -50 0
+create cylinder height 60 radius 25
+move volume {Id("volume")} location 50 -50 0
+unite volume {t2} to {Id("volume")}
+move volume {t2} z 30
+webcut volume with name "air*" tool volume {t1}
+webcut volume with name "air*" tool volume {t2}
+delete volume {t1} {t2}
+# The gaps between the plate and the flange tips, as boxes of their own, so that they
+# are mapped strips rather than narrow channels in a large face of the air
+brick x 0.5 y 10 z 3.2
+#{g1 = Id("volume")}
+move volume {g1} location 1.85 20 61.6
+brick x 0.5 y 10 z 3.2
+#{g2 = Id("volume")}
+move volume {g2} location -1.85 -20 61.6
+webcut volume with name "air*" tool volume {g1}
+webcut volume with name "air*" tool volume {g2}
+delete volume {g1} {g2}
+#!python
+# The columns of air above the coil, cut at x = 0 like the coil itself so that each
+# has the top of one coil half as its single bottom face
+ring = [v for v in cubit.parse_cubit_list("volume", 'with name "air*"') if abs(cubit.get_bounding_box("volume", v)[6] - 50) < 1e-6]
+cubit.cmd("webcut volume %s with xplane offset 0" % " ".join(map(str, ring)))
+
+#!cubit
+webcut volume with name "air*" with zplane offset 60
+webcut volume with name "air*" with zplane offset 63.2
+imprint volume all
+merge volume all
+
+# ---- mesh ----
+volume all size {size}
+#!python
+# Short curves, such as the gap ends and the sliver where the coil's outer arc
+# crosses the edge of the FlangeX100 band, ask for elements about their own length,
+# so that the paving around them grades down to them rather than inverting. A size
+# rather than an interval count leaves interval matching free to adjust it.
+for c in cubit.get_entities("curve"):
+    L = cubit.get_curve_length(c)
+    if L < 5:
+        cubit.cmd("curve %d size %g" % (c, L))
+
+# Every volume is a prism in z and is swept in z. Each horizontal face is shared by
+# the volumes above and below it, and has to be generated by exactly one sweep,
+# either as a sweep's source or, for a face no other sweep produces, as its target.
+# A sweep runs from one or more faces to a single one, so each volume's direction is
+# set by which of its ends is a single face, and the volumes are meshed in an order
+# in which every target is still unmeshed when its sweep runs.
+air = set(cubit.parse_cubit_list("volume", 'with name "air*"'))
+coil = set(cubit.parse_cubit_list("volume", 'with name "coil*"'))
+
+def ends(v):
+    bb = cubit.get_bounding_box("volume", v)
+    bot, top = [], []
+    for f in cubit.get_relatives("volume", v, "surface"):
+        if cubit.get_bounding_box("surface", f)[8] < 1e-6:  # flat in z
+            z = cubit.get_center_point("surface", f)[2]
+            if abs(z - bb[6]) < 1e-6:
+                bot.append(f)
+            elif abs(z - bb[7]) < 1e-6:
+                top.append(f)
+    return bb[6], bb[7], bot, top
+
+def stage(v, zmin, zmax, bot, top):
+    if v not in air:
+        # steel upwards first, which the air then takes as given; the coil downwards
+        # from the top face the air column above it produces
+        return (4, zmin) if v in coil else (0, zmin)
+    if len(bot) == 1 and len(top) == 1:
+        return (1, zmin)  # the gap boxes
+    if zmax <= 60 + 1e-6:
+        return (2, zmin)  # the columns below the flanges, the ring columns last
+    return (5, zmin)      # the slabs from the flange bottoms up
+
+order = []
+for v in cubit.get_entities("volume"):
+    zmin, zmax, bot, top = ends(v)
+    order.append((stage(v, zmin, zmax, bot, top), v, bot, top))
+order.sort()
+for key, v, bot, top in order:
+    if v in coil or (v in air and len(top) > 1):
+        src, tgt = top, bot
+    else:
+        src, tgt = bot, top
+    if len(tgt) != 1:
+        raise RuntimeError("volume %d has %d target faces" % (v, len(tgt)))
+    cubit.cmd("volume %d scheme sweep source surface %s target surface %s" % (
+        v, " ".join(map(str, src)), " ".join(map(str, tgt))))
+# Intervals are matched across the whole model before any volume is meshed, so that
+# meshing the volumes one at a time does not fix counts their neighbours cannot match
+cubit.cmd("match intervals volume all")
+for key, v, bot, top in order:
+    cubit.cmd("mesh volume %d" % v)
+
+# ---- blocks, by where each volume lies ----
+air = set(cubit.parse_cubit_list("volume", 'with name "air*"'))
+coil = set(cubit.parse_cubit_list("volume", 'with name "coil*"'))
+plate_z = [0, 5, 15, 25, 35, 45, 55]
+flange_x = [2.1, 10, 20, 30, 40, 50, 60, 80, 100, 110, 122.1]
+web_z = [0, 10, 20, 30, 40, 50, 60]
+names = ["PlateZ%03d" % z for z in (0, 10, 20, 30, 40, 50, 60)] + ["FlangeX%03d" % round(x) for x in flange_x] + ["WebZ%03d" % z for z in web_z] + ["Channel", "Coil", "Air"]
+members = {n: [] for n in names}
+def near(a, b): return abs(a - b) < 1e-6
+for v in cubit.get_entities("volume"):
+    bb = cubit.get_bounding_box("volume", v); c = cubit.get_center_point("volume", v)
+    if v in air: members["Air"].append(v); continue
+    if v in coil: members["Coil"].append(v); continue
+    if near(bb[0], -1.6) and near(bb[1], 1.6): members["PlateZ%03d" % (0, 10, 20, 30, 40, 50, 60)[plate_z.index(round(bb[6]))]].append(v); continue
+    if bb[3] > 0 and near(bb[6], 60) and bb[1] <= 122.1 + 1e-6 and any(abs(c[0] - x) < 2.6 for x in flange_x): members["FlangeX%03d" % round(min(flange_x, key=lambda x: abs(c[0] - x)))].append(v); continue
+    if bb[3] > 0 and near(bb[0], 122.1) and bb[7] <= 60 + 1e-6: members["WebZ%03d" % min(web_z, key=lambda z: abs(c[2] - z))].append(v); continue
+    members["Channel"].append(v)
+
+for i, n in enumerate(names, 1):
+    if not members[n]: raise RuntimeError("block %s is empty" % n)
+    cubit.cmd("block %d add volume %s" % (i, " ".join(map(str, members[n]))))
+    cubit.cmd('block %d name "%s"' % (i, n))
+
+# ---- sidesets ----
+far, sym, cut = [], [], []
+for f in cubit.get_entities("surface"):
+    bb = cubit.get_bounding_box("surface", f)
+    if bb[7] < 1e-6: sym.append(f)
+    elif near(bb[6], 200) and near(bb[7], 200): far.append(f)
+    elif (near(abs(bb[0]), 250) and near(bb[0], bb[1])) or (near(abs(bb[3]), 250) and near(bb[3], bb[4])): far.append(f)
+    elif near(bb[0], 0) and near(bb[1], 0) and bb[3] >= 75 - 1e-6 and bb[7] <= 50 + 1e-6 and set(cubit.get_relatives("surface", f, "volume")) <= coil: cut.append(f)
+
+# coil_cut is an interior face: taken from the coil half on its -x side, so that it
+# appears once, with outward normal +x
+west = [v for v in coil if cubit.get_center_point("volume", v)[0] < 0]
+cubit.cmd("sideset 1 add surface %s" % " ".join(map(str, far)))
+cubit.cmd('sideset 1 name "far_field"')
+cubit.cmd("sideset 2 add surface %s" % " ".join(map(str, sym)))
+cubit.cmd('sideset 2 name "symmetry"')
+cubit.cmd("sideset 3 add surface %s wrt volume %d" % (" ".join(map(str, cut)), west[0]))
+cubit.cmd('sideset 3 name "coil_cut"')
+
+#!cubit
+quality volume all scaled jacobian global
+# millimetres to metres
+transform mesh output scale 0.001
+export mesh "team13_hex.e" overwrite

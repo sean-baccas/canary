@@ -46,6 +46,11 @@ coil_winding = analytic
 fe_order = FIRST
 flux_order = CONSTANT
 
+# The mesh, shared with the sub-apps: team13.e, the tetrahedral mesh team13_mesh.py
+# writes, or team13_hex.e, the hexahedral one team13_hex.jou writes. Both carry the
+# blocks and sidesets used below.
+mesh_file = team13.e
+
 # Every measurement block is steel and has to appear here: the reluctivity and the
 # non-linear curl-curl kernel are applied to steel_blocks, and a block left out of
 # it gets no curl-curl term at all, which makes the field there diverge.
@@ -61,7 +66,7 @@ vacuum_reluctivity = '${fparse 1.0 / vacuum_permeability}' # m/H
 
 [Mesh]
   type = MFEMFileMesh
-  file = ./team13.e
+  file = ${mesh_file}
 []
 
 [Problem]
@@ -308,7 +313,7 @@ vacuum_reluctivity = '${fparse 1.0 / vacuum_permeability}' # m/H
   [coil_source]
     type = FullSolveMultiApp
     input_files = team13_coil_source.i
-    cli_args = 'ampere_turns=${ampere_turns};fe_order=${fe_order};coil_winding=${coil_winding}'
+    cli_args = 'ampere_turns=${ampere_turns};fe_order=${fe_order};coil_winding=${coil_winding};mesh_file=${mesh_file}'
     execute_on = INITIAL
   []
 []
