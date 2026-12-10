@@ -22,6 +22,12 @@ so this script emits H(B) and H'(B) and the input file forms the rest.  Run it
 with no arguments to print the two expressions, or --check to report how well
 they reproduce the specification.
 
+With --csv it instead writes H(B) and H'(B) at the knots of the same curve to
+team13_bh.csv, for MFEMHermiteTableLawFunction (team13_pa.i), which interpolates
+between the knots with the same cubic Hermite segments, continues the curve with
+slope 1/mu0 above the last one, and forms nu and B dnu/dB itself, on the device
+under partial assembly.
+
 Two small liberties are taken with the specification, both noted by --check:
 
 * Eq. (1) gives H = 9424.35 A/m at B = 1.8 T where the table says 9423, so the
@@ -30,9 +36,13 @@ Two small liberties are taken with the specification, both noted by --check:
   Ms = 2.16 T.  Taking that peak as the saturation magnetisation keeps B(H)
   continuously differentiable where the two branches meet; using 2.16 exactly
   would put a 1.4 mT step in the curve and make H(B) non-monotone.
+
+The --csv table takes one more: above 1.8 T it does not invert Eq. (1) exactly,
+but samples it at N_TAIL knots up to B_sat, with exact values and slopes there.
 """
 
 import argparse
+import bisect
 import math
 from pathlib import Path
 
@@ -68,12 +78,24 @@ H_PEAK = -B_ / (2 * A)                 # where the magnetisation parabola peaks
 M_SAT = C - B_ * B_ / (4 * A)          # its peak value, 2.158556 T
 B_SAT = MU0 * H_PEAK + M_SAT           # 2.219963 T, quoted as 2.22 in the statement
 S = B_ + MU0
+# Where the discriminant of Eq. (1) vanishes: H(B) has a square-root branch point
+# here, 1.7 mT above B_SAT, and dH/dB rises sixteenfold between 1.8 T and B_SAT
+B_CRIT = C - S * S / (4 * A)
+# Segments the --csv table spends on Eq. (1). Knots spaced geometrically in the
+# distance to B_CRIT reproduce it to 1e-5 relative with 32 of them; evenly spaced
+# knots converge only quadratically against the branch point and need hundreds.
+N_TAIL = 32
 
 
 def h_upper(b):
     """Eq. (1) inverted for H, in the form that avoids cancellation."""
     disc = max(S * S - 4 * A * (C - b), 0.0)
     return 2.0 * (C - b) / (-S - math.sqrt(disc))
+
+
+def dh_upper(b):
+    """dH/dB of Eq. (1), the reciprocal of dB/dH = mu0 + 2 a H + b."""
+    return 1.0 / (S + 2 * A * h_upper(b))
 
 
 def knots():
@@ -99,6 +121,12 @@ def slopes(bs, hs):
     return m
 
 
+def _cubic(w, dh, m0, m1):
+    """Quadratic and cubic coefficients of the Hermite cubic on a segment of width w
+    over which H rises by dh, with slopes m0 and m1 at its ends."""
+    return (3 * dh / w - 2 * m0 - m1) / w, (m0 + m1 - 2 * dh / w) / (w * w)
+
+
 def _n(v):
     return "%.7g" % v
 
@@ -110,8 +138,7 @@ def expressions():
     h_segs, d_segs = [], []
     for i in range(len(bs) - 1):
         w = bs[i + 1] - bs[i]
-        c2 = (3 * (hs[i + 1] - hs[i]) / w - 2 * m[i] - m[i + 1]) / w
-        c3 = (m[i] + m[i + 1] - 2 * (hs[i + 1] - hs[i]) / w) / (w * w)
+        c2, c3 = _cubic(w, hs[i + 1] - hs[i], m[i], m[i + 1])
         t = "B" if bs[i] == 0.0 else "(B-%s)" % _n(bs[i])
         h_segs.append((bs[i + 1], "%s+%s*(%s+%s*(%s+%s*%s))"
                        % (_n(hs[i]), t, _n(m[i]), t, _n(c2), t, _n(c3))))
@@ -131,6 +158,36 @@ def expressions():
     return wrap(h_segs, h_tail), wrap(d_segs, d_tail)
 
 
+def table():
+    """The curve as (B, H, dH/dB) at the knots of a cubic Hermite interpolant.
+
+    The tabulated points carry the monotone spline's slopes, which reproduces the
+    spline exactly; slopes() gives the last of them Eq. (1)'s slope, so the curve
+    stays continuously differentiable where the added knots take over. The last
+    knot is B_SAT, where Eq. (1) reaches slope 1/mu0, so the solver continuing the
+    curve linearly with that slope is the fully saturated branch exactly.
+    """
+    bs, hs = knots()
+    rows = list(zip(bs, hs, slopes(bs, hs)))
+    d0, d1 = B_CRIT - bs[-1], B_CRIT - B_SAT
+    for i in range(1, N_TAIL):
+        b = B_CRIT - d0 * (d1 / d0) ** (i / N_TAIL)
+        rows.append((b, h_upper(b), dh_upper(b)))
+    # In closed form: h_upper loses a few units in the last place to cancellation here
+    rows.append((B_SAT, H_PEAK, 1.0 / MU0))
+    return rows
+
+
+def write_csv(path):
+    """Write the table, at full precision, for MFEMHermiteTableLawFunction to read."""
+    with open(path, "w") as f:
+        f.write("# TEAM Problem 13 steel: knots of a cubic Hermite H(B), continued above\n"
+                "# the last with slope 1/mu0. Written by bh_curve.py --csv; rerun it, do not edit.\n"
+                "B,H,dH_dB\n")
+        for row in table():
+            f.write(",".join(repr(v) for v in row) + "\n")
+
+
 # --- evaluation, used only by --check ---------------------------------------
 def h_of_b(b):
     bs, hs = knots()
@@ -138,10 +195,34 @@ def h_of_b(b):
     for i in range(len(bs) - 1):
         if b < bs[i + 1]:
             w, t = bs[i + 1] - bs[i], b - bs[i]
-            c2 = (3 * (hs[i + 1] - hs[i]) / w - 2 * m[i] - m[i + 1]) / w
-            c3 = (m[i] + m[i + 1] - 2 * (hs[i + 1] - hs[i]) / w) / (w * w)
+            c2, c3 = _cubic(w, hs[i + 1] - hs[i], m[i], m[i + 1])
             return hs[i] + t * (m[i] + t * (c2 + t * c3))
     return (b - M_SAT) / MU0 if b >= B_SAT else h_upper(b)
+
+
+def h_of_table(b, rows):
+    """H(B) as MFEMHermiteTableLawFunction evaluates the table."""
+    b_n, h_n, _ = rows[-1]
+    if b >= b_n:
+        return h_n + (b - b_n) / MU0
+    i = bisect.bisect_right([r[0] for r in rows], b) - 1
+    (b0, h0, m0), (b1, h1, m1) = rows[i], rows[i + 1]
+    c2, c3 = _cubic(b1 - b0, h1 - h0, m0, m1)
+    t = b - b0
+    return h0 + t * (m0 + t * (c2 + t * c3))
+
+
+def monotone(w, dh, m0, m1):
+    """Whether the Hermite cubic on a segment is nondecreasing: the necessary and
+    sufficient condition of Fritsch and Carlson (1980), Sec. 2."""
+    if dh == 0.0:
+        return m0 == 0.0 and m1 == 0.0
+    a, b = m0 * w / dh, m1 * w / dh
+    if a < 0.0 or b < 0.0:
+        return False
+    if a + b - 2 <= 0.0 or 2 * a + b - 3 <= 0.0 or a + 2 * b - 3 <= 0.0:
+        return True
+    return a - (2 * a + b - 3) ** 2 / (3 * (a + b - 2)) >= 0.0
 
 
 def check():
@@ -163,6 +244,18 @@ def check():
             ok = False
         prev = v
     print("H(B) monotone increasing on [0, 2.6]: %s" % ok)
+
+    rows = table()
+    seg_ok = all(monotone(r1[0] - r0[0], r1[1] - r0[1], r0[2], r1[2])
+                 for r0, r1 in zip(rows, rows[1:]))
+    worst = [0.0, 0.0]
+    for i in range(1, 100001):
+        b = 2.6 * i / 100000
+        dev = abs(h_of_table(b, rows) / h_of_b(b) - 1)
+        worst[b > TABLE[-1][0]] = max(worst[b > TABLE[-1][0]], dev)
+    print("\n--csv table: %d knots, every segment monotone: %s" % (len(rows), seg_ok))
+    print("--csv table reproduces the spline to %.2g and Eq. (1) to %.2g relative"
+          % tuple(worst))
 
     print("\n     B (T)      H spec      H here")
     for b, h in TABLE[1:]:
@@ -302,6 +395,10 @@ def main():
                    help="report how faithfully the expressions follow the specification")
     p.add_argument("--plot", action="store_true",
                    help="write a figure of the B-H curve instead of the expressions")
+    p.add_argument("--csv", nargs="?", type=Path, const=HERE / "team13_bh.csv",
+                   metavar="PATH",
+                   help="write the Hermite knot table for MFEMHermiteTableLawFunction "
+                        "instead of the expressions (default: %(const)s)")
     p.add_argument("--outdir", type=Path, default=DEFAULT_OUTDIR,
                    help="directory the figure is written to (default: %(default)s)")
     args = p.parse_args()
@@ -313,6 +410,10 @@ def main():
                            ("team13_bh_saturation.png", plot_saturation)):
             draw(args.outdir / name)
             print(f"wrote {args.outdir / name}")
+        return
+    if args.csv:
+        write_csv(args.csv)
+        print(f"wrote {args.csv}")
         return
     h, d = expressions()
     print("# H(B), A/m -- paste as the expression of the h_of_b function")

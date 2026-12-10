@@ -39,6 +39,7 @@ ampere_turns = 1000 # AT; overridden by the main app
 fe_order = FIRST # likewise; it has to match the main app's H(curl) space
 coil_winding = analytic # likewise; analytic or laplace
 mesh_file = team13.e # likewise; it has to be the main app's mesh
+open_basis = GaussLegendre # likewise; the main app's H(curl) open basis, which the copy transfers rely on
 
 [Mesh]
   type = MFEMFileMesh
@@ -58,6 +59,7 @@ mesh_file = team13.e # likewise; it has to be the main app's mesh
   [HCurlFESpace]
     type = MFEMVectorFESpace
     fec_type = ND
+    open_basis = ${open_basis}
     fec_order = ${fe_order}
   []
 []
@@ -117,7 +119,7 @@ mesh_file = team13.e # likewise; it has to be the main app's mesh
   [coil_winding]
     type = FullSolveMultiApp
     input_files = 'team13_coil_winding_${coil_winding}.i'
-    cli_args = 'ampere_turns=${ampere_turns};fe_order=${fe_order};mesh_file=${mesh_file}'
+    cli_args = 'ampere_turns=${ampere_turns};fe_order=${fe_order};mesh_file=${mesh_file};open_basis=${open_basis}'
     execute_on = INITIAL
   []
 []

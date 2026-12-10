@@ -10,6 +10,10 @@
 # The mesh is deliberately coarse and nearly cubic: it is meant to be refined
 # nonconformingly (MFEM) where the field needs it. Cubit's own hex refinement was
 # tried on it and badly distorts the elements around the thin features.
+# The exception is the thin parts: the plate, flanges and webs get
+# STEEL_LAYERS elements through their 3.2 mm thickness and the gaps GAP_LAYERS across
+# their 0.5 mm width (set in the mesh section below), since the field varies across
+# them on a scale far below the element size.
 #
 # Geometry is in millimetres, from Fig. 1 of the problem statement, as in
 # team13_mesh.py. Differences from the tetrahedral mesh:
@@ -171,13 +175,28 @@ merge volume all
 # ---- mesh ----
 volume all size {size}
 #!python
-# Short curves, such as the gap ends and the sliver where the coil's outer arc
-# crosses the edge of the FlangeX100 band, ask for elements about their own length,
-# so that the paving around them grades down to them rather than inverting. A size
-# rather than an interval count leaves interval matching free to adjust it.
+# Elements through the thin dimensions: the 3.2 mm thickness of the plate, the
+# flanges and the webs, and the 0.5 mm width of the gaps between the plate and the
+# flange tips. The air slab level with the flanges takes the flanges' layers, since
+# it shares their faces. With a single element through each, which is what the rule
+# for short curves below would give them, the plate reads 0.03-0.045 T below the
+# tetrahedral mesh at every order and refinement tried: it is where the flux crosses
+# the plate's thickness into the gaps, and one element cannot resolve that.
+STEEL_LAYERS = 3
+GAP_LAYERS = 2
+STEEL_THICKNESS, GAP_WIDTH = 3.2, 0.5
+
+# Other short curves, such as the sliver where the coil's outer arc crosses the edge
+# of the FlangeX100 band, ask for elements about their own length, so that the
+# paving around them grades down to them rather than inverting. A size rather than
+# an interval count leaves interval matching free to adjust it.
 for c in cubit.get_entities("curve"):
     L = cubit.get_curve_length(c)
-    if L < 5:
+    if abs(L - STEEL_THICKNESS) < 1e-6:
+        cubit.cmd("curve %d size %g" % (c, L / STEEL_LAYERS))
+    elif abs(L - GAP_WIDTH) < 1e-6:
+        cubit.cmd("curve %d size %g" % (c, L / GAP_LAYERS))
+    elif L < 5:
         cubit.cmd("curve %d size %g" % (c, L))
 
 # Every volume is a prism in z and is swept in z. Each horizontal face is shared by
